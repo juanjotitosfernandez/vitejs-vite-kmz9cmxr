@@ -1,0 +1,526 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Vite + React + TS</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+import { useState, useRef, useEffect } from “react”;
+
+const INITIAL_DATA = [
+{ id: “super”,     label: “Supermercado”,               icon: “🛒”, budget: 300,  actual: 162 },
+{ id: “compras”,   label: “Compras & Regalos”,          icon: “🛍️”, budget: 287,  actual: 224 },
+{ id: “ropa”,      label: “Ropa”,                       icon: “👕”, budget: 200,  actual: 109 },
+{ id: “otros”,     label: “Otros (Gasoil, Pelu)”,       icon: “⛽”, budget: 231,  actual: 201 },
+{ id: “bebe”,      label: “Bebé”,                       icon: “🍼”, budget: 300,  actual: 0   },
+{ id: “ocio”,      label: “Ocio”,                       icon: “🎭”, budget: 700,  actual: 299 },
+{ id: “piso”,      label: “Piso”,                       icon: “🏠”, budget: 849,  actual: 805 },
+{ id: “movil”,     label: “Móvil / Streaming”,          icon: “📱”, budget: 152,  actual: 131 },
+{ id: “luz”,       label: “Luz”,                        icon: “💡”, budget: 90,   actual: 0   },
+{ id: “gym”,       label: “Gym”,                        icon: “🏋️”, budget: 66,   actual: 33  },
+{ id: “seguro”,    label: “Seguro Médico”,              icon: “🏥”, budget: 75,   actual: 71  },
+{ id: “limpieza”,  label: “Limpieza”,                   icon: “🧹”, budget: 200,  actual: 0   },
+{ id: “comunidad”, label: “Comunidad Sta. Engracia”,    icon: “🏛️”, budget: 150,  actual: 124 },
+];
+
+const TOTAL_BUDGET = 3600;
+const MONTH = “Mayo 2025”;
+
+const SEED_TX = [
+{ id: 1,  categoryId: “super”,     amount: 162, description: “Supermercado — 162€”,             date: “2025-05-01T10:00:00” },
+{ id: 2,  categoryId: “compras”,   amount: 224, description: “Compras & Regalos — 224€”,        date: “2025-05-01T10:01:00” },
+{ id: 3,  categoryId: “ropa”,      amount: 109, description: “Ropa — 109€”,                     date: “2025-05-01T10:02:00” },
+{ id: 4,  categoryId: “otros”,     amount: 201, description: “Otros (Gasoil, Pelu) — 201€”,     date: “2025-05-01T10:03:00” },
+{ id: 5,  categoryId: “ocio”,      amount: 299, description: “Ocio — 299€”,                     date: “2025-05-01T10:04:00” },
+{ id: 6,  categoryId: “piso”,      amount: 805, description: “Piso (Comunidad, Préstamo, Alarma) — 805€”, date: “2025-05-01T10:05:00” },
+{ id: 7,  categoryId: “movil”,     amount: 131, description: “Móvil / Spotify / Netflix — 131€”, date: “2025-05-01T10:06:00” },
+{ id: 8,  categoryId: “gym”,       amount: 33,  description: “Gym — cuota 33€”,                 date: “2025-05-01T10:07:00” },
+{ id: 9,  categoryId: “seguro”,    amount: 71,  description: “Seguro Médico — 71€”,             date: “2025-05-01T10:08:00” },
+{ id: 10, categoryId: “comunidad”, amount: 124, description: “Comunidad Sta. Engracia — 124€”,  date: “2025-05-01T10:09:00” },
+];
+
+function fmt(n) { return `${Number(n).toLocaleString("es-ES")}€`; }
+function fmtDate(d) {
+return new Date(d).toLocaleDateString(“es-ES”, { day: “2-digit”, month: “short”, hour: “2-digit”, minute: “2-digit” });
+}
+function getColors(actual, budget) {
+const p = actual / budget;
+if (p >= 1)   return { bar: “#EF4444”, soft: “#FEE2E2”, text: “#DC2626”, badge: “#FEF2F2” };
+if (p >= 0.8) return { bar: “#F59E0B”, soft: “#FEF3C7”, text: “#D97706”, badge: “#FFFBEB” };
+return              { bar: “#10B981”, soft: “#D1FAE5”, text: “#059669”, badge: “#F0FDF4” };
+}
+
+/* ─── KPI Card ─────────────────────────────────────────────────────────── */
+function KPICard({ label, value, sub, accent }) {
+return (
+<div style={{ background:”#fff”, borderRadius:16, padding:“20px 24px”,
+border:“1px solid #E2E8F0”, borderTop:`3px solid ${accent}`,
+boxShadow:“0 1px 4px rgba(0,0,0,0.04)”, display:“flex”, flexDirection:“column”, gap:4 }}>
+<div style={{ fontSize:10, fontWeight:600, color:”#94A3B8”, letterSpacing:“0.1em”,
+textTransform:“uppercase”, fontFamily:”‘DM Mono’,monospace” }}>{label}</div>
+<div style={{ fontSize:28, fontWeight:800, color:”#0F172A”,
+fontFamily:”‘Playfair Display’,serif”, lineHeight:1.1 }}>{value}</div>
+{sub && <div style={{ fontSize:11, color:”#64748B”, fontFamily:”‘DM Mono’,monospace” }}>{sub}</div>}
+</div>
+);
+}
+
+/* ─── Budget Bar (full width) ───────────────────────────────────────────── */
+function BudgetBar({ item, delay }) {
+const { label, icon, budget, actual } = item;
+const over    = actual > budget;
+const colors  = getColors(actual, budget);
+const spentW  = Math.min((actual / budget) * 100, 100);
+const restW   = over ? 0 : ((budget - actual) / budget) * 100;
+const pct     = Math.round((actual / budget) * 100);
+
+return (
+<div style={{ padding:“11px 0”, borderBottom:“1px solid #F8FAFC”,
+animation:“fadeIn 0.4s ease both”, animationDelay:`${delay}ms` }}>
+{/* header */}
+<div style={{ display:“flex”, justifyContent:“space-between”, alignItems:“center”, marginBottom:7 }}>
+<div style={{ display:“flex”, alignItems:“center”, gap:8 }}>
+<span style={{ fontSize:16 }}>{icon}</span>
+<span style={{ fontSize:12, fontWeight:600, color:”#334155”,
+fontFamily:”‘DM Mono’,monospace” }}>{label}</span>
+</div>
+<div style={{ display:“flex”, alignItems:“center”, gap:8 }}>
+<span style={{ fontSize:12, fontWeight:700, color:colors.text,
+fontFamily:”‘DM Mono’,monospace” }}>{actual > 0 ? fmt(actual) : “—”}</span>
+<span style={{ fontSize:10, color:”#CBD5E1”, fontFamily:”‘DM Mono’,monospace” }}>/ {fmt(budget)}</span>
+<span style={{ fontSize:10, fontWeight:700, color:colors.text, background:colors.badge,
+padding:“2px 8px”, borderRadius:20, fontFamily:”‘DM Mono’,monospace”,
+minWidth:38, textAlign:“center” }}>{pct}%</span>
+</div>
+</div>
+{/* bar */}
+<div style={{ height:26, borderRadius:7, background:”#F1F5F9”,
+overflow:“hidden”, display:“flex”, position:“relative” }}>
+{spentW > 0 && (
+<div style={{ width:`${spentW}%`, height:“100%”, background:colors.bar, flexShrink:0,
+borderRadius: spentW >= 99.5 ? 7 : “7px 0 0 7px”,
+transition:“width 0.75s cubic-bezier(.22,1,.36,1)”,
+display:“flex”, alignItems:“center” }}>
+{spentW > 16 && (
+<span style={{ fontSize:11, fontWeight:700, color:”#fff”,
+paddingLeft:10, whiteSpace:“nowrap”, fontFamily:”‘DM Mono’,monospace” }}>
+{fmt(actual)}
+</span>
+)}
+</div>
+)}
+{restW > 0 && (
+<div style={{ width:`${restW}%`, height:“100%”, background:colors.soft, flexShrink:0,
+borderRadius: spentW <= 0 ? 7 : “0 7px 7px 0”,
+display:“flex”, alignItems:“center”, justifyContent:“center” }}>
+{restW > 16 && (
+<span style={{ fontSize:10, color:colors.text, fontFamily:”‘DM Mono’,monospace”,
+whiteSpace:“nowrap” }}>{fmt(budget - actual)} left</span>
+)}
+</div>
+)}
+{over && (
+<div style={{ position:“absolute”, right:10, top:“50%”, transform:“translateY(-50%)”,
+fontSize:10, fontWeight:700, color:”#fff”, fontFamily:”‘DM Mono’,monospace” }}>
+⚠ +{fmt(actual - budget)}
+</div>
+)}
+</div>
+</div>
+);
+}
+
+/* ─── Transaction Row ───────────────────────────────────────────────────── */
+function TxRow({ tx, catMap, onDelete }) {
+const cat = catMap[tx.categoryId] || {};
+return (
+<div style={{ display:“flex”, alignItems:“center”, gap:12, padding:“11px 20px”,
+borderBottom:“1px solid #F8FAFC”, animation:“fadeIn 0.3s ease both” }}>
+<span style={{ fontSize:20, flexShrink:0 }}>{cat.icon || “💸”}</span>
+<div style={{ flex:1, minWidth:0 }}>
+<div style={{ fontSize:12, fontWeight:600, color:”#1E293B”,
+fontFamily:”‘DM Mono’,monospace”, overflow:“hidden”,
+textOverflow:“ellipsis”, whiteSpace:“nowrap” }}>{tx.description}</div>
+<div style={{ fontSize:10, color:”#94A3B8”, marginTop:2,
+fontFamily:”‘DM Mono’,monospace” }}>{cat.label} · {fmtDate(tx.date)}</div>
+</div>
+<span style={{ fontFamily:”‘Playfair Display’,serif”, fontSize:15,
+fontWeight:800, color:”#DC2626”, flexShrink:0 }}>−{fmt(tx.amount)}</span>
+<button onClick={() => onDelete(tx.id)}
+style={{ background:“none”, border:“none”, cursor:“pointer”, color:”#CBD5E1”,
+fontSize:16, lineHeight:1, padding:“2px 5px”, borderRadius:5, flexShrink:0,
+transition:“all 0.15s” }}
+onMouseEnter={e=>{e.currentTarget.style.color=”#EF4444”;e.currentTarget.style.background=”#FEF2F2”}}
+onMouseLeave={e=>{e.currentTarget.style.color=”#CBD5E1”;e.currentTarget.style.background=“none”}}
+title=“Eliminar”>×</button>
+</div>
+);
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+APP
+══════════════════════════════════════════════════════════════════════════ */
+export default function App() {
+const [data, setData]               = useState(INITIAL_DATA);
+const [transactions, setTransactions] = useState(SEED_TX);
+const [nextId, setNextId]           = useState(100);
+const [messages, setMessages]       = useState([{
+role:“assistant”,
+text:“Hola 👋 Puedo hacer dos cosas:\n\n📌 Registrar gastos:\n«Añade 30€ en ropa en Zara por el vestido de Lucía»\n\n📊 Actualizar totales:\n«Súmale 50€ al ocio» · «Pon la luz en 90€»”
+}]);
+const [input, setInput]             = useState(””);
+const [loading, setLoading]         = useState(false);
+const [filter, setFilter]           = useState(“all”);
+const chatRef = useRef(null);
+
+useEffect(() => {
+if (chatRef.current) chatRef.current.scrollTop = chatRef.current.scrollHeight;
+}, [messages]);
+
+const catMap    = Object.fromEntries(data.map(d => [d.id, d]));
+const totalSpent = data.reduce((s, d) => s + d.actual, 0);
+const totalLeft  = TOTAL_BUDGET - totalSpent;
+const totalPct   = Math.round((totalSpent / TOTAL_BUDGET) * 100);
+const mainColor  = totalPct >= 90 ? “#EF4444” : totalPct >= 75 ? “#F59E0B” : “#10B981”;
+
+const activeCats = data.filter(d => transactions.some(t => t.categoryId === d.id));
+const filtered   = (filter === “all” ? transactions : transactions.filter(t => t.categoryId === filter))
+.slice().sort((a, b) => new Date(b.date) - new Date(a.date));
+
+function deleteTx(id) {
+const tx = transactions.find(t => t.id === id);
+if (!tx) return;
+setTransactions(p => p.filter(t => t.id !== id));
+setData(p => p.map(d => d.id === tx.categoryId
+? { …d, actual: Math.max(0, d.actual - tx.amount) } : d));
+}
+
+async function send() {
+if (!input.trim() || loading) return;
+const userMsg = input.trim();
+setInput(””);
+setMessages(p => […p, { role:“user”, text:userMsg }]);
+setLoading(true);
+
+```
+const ctx = data.map(d =>
+  `id:"${d.id}" label:"${d.label}" budget:${d.budget} actual:${d.actual} remaining:${Math.max(d.budget-d.actual,0)}`
+).join("\n");
+
+const system = `Eres un asistente de presupuesto mensual (${MONTH}) en español.
+```
+
+El usuario puede:
+
+1. Añadir un gasto concreto con tienda/lugar y descripción → action:“add_transaction”
+1. Sumar/restar/poner importe a una categoría sin detalle → action:“update_budget”
+1. Consulta informativa → action:“info”
+
+Categorías:
+${ctx}
+
+IDs: super, compras, ropa, otros, bebe, ocio, piso, movil, luz, gym, seguro, limpieza, comunidad.
+
+Responde SOLO con JSON válido sin markdown:
+{
+“action”: “add_transaction”|“update_budget”|“info”|“unknown”,
+“categoryId”: “id”,
+“amount”: 0,
+“description”: “Descripción corta (máx 45 chars, ej: Vestido Lucía en Zara)”,
+“budgetUpdates”: [{“id”:“cat_id”,“newActual”:0}],
+“message”: “Confirmación breve en español”
+}
+
+Reglas clave:
+
+- add_transaction: rellena categoryId, amount, description Y budgetUpdates (newActual = actual + amount).
+- update_budget: solo budgetUpdates y message. newActual nunca negativo.
+- Para “añade X€ en Y en Z por W”: description = “W en Z” (conciso, qué es y dónde).
+- Si no entiendes, action:“unknown” con message explicativo.`;
+  
+  try {
+  const res  = await fetch(“https://api.anthropic.com/v1/messages”, {
+  method:“POST”, headers:{“Content-Type”:“application/json”},
+  body: JSON.stringify({
+  model:“claude-sonnet-4-20250514”, max_tokens:400,
+  system, messages:[{ role:“user”, content:userMsg }]
+  })
+  });
+  const raw  = (await res.json()).content?.[0]?.text || “{}”;
+  let p;
+  try { p = JSON.parse(raw.replace(/`json|`/g,””).trim()); }
+  catch { p = { action:“unknown”, message:“No pude procesar la respuesta.” }; }
+  
+  ```
+  if (p.budgetUpdates?.length > 0) {
+    setData(prev => prev.map(d => {
+      const u = p.budgetUpdates.find(x => x.id === d.id);
+      return u ? { ...d, actual: Math.max(0, u.newActual) } : d;
+    }));
+  }
+  if (p.action === "add_transaction" && p.categoryId && p.amount > 0) {
+    const newTx = {
+      id: nextId, categoryId: p.categoryId, amount: p.amount,
+      description: p.description || `Gasto ${p.categoryId}`,
+      date: new Date().toISOString()
+    };
+    setTransactions(prev => [newTx, ...prev]);
+    setNextId(n => n + 1);
+  }
+  setMessages(prev => [...prev, { role:"assistant", text: p.message || "Hecho." }]);
+  ```
+  
+  } catch {
+  setMessages(prev => […prev, { role:“assistant”, text:“Error de conexión. Inténtalo de nuevo.” }]);
+  }
+  setLoading(false);
+  }
+  
+  return (
+  
+    <div style={{ minHeight:"100vh", background:"#F8FAFC", fontFamily:"'DM Mono',monospace" }}>
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@300;400;500&family=Playfair+Display:wght@700;800&display=swap');
+        * { box-sizing:border-box; margin:0; padding:0; }
+        @keyframes fadeIn { from{opacity:0;transform:translateY(6px)} to{opacity:1;transform:translateY(0)} }
+        @keyframes pulse  { 0%,100%{opacity:1} 50%{opacity:.3} }
+        ::-webkit-scrollbar { width:4px; }
+        ::-webkit-scrollbar-track { background:#F1F5F9; }
+        ::-webkit-scrollbar-thumb { background:#CBD5E1; border-radius:4px; }
+        input:focus { outline:none; }
+        button:focus { outline:none; }
+      `}</style>
+  
+  ```
+  <div style={{ maxWidth:1160, margin:"0 auto", padding:"32px 24px 64px" }}>
+  
+    {/* ── HEADER ────────────────────────────────────────────────── */}
+    <div style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-end",
+      flexWrap:"wrap", gap:12, marginBottom:28 }}>
+      <div>
+        <h1 style={{ fontFamily:"'Playfair Display',serif", fontSize:38, fontWeight:800,
+          color:"#0F172A", lineHeight:1 }}>Presupuesto Mensual</h1>
+        <p style={{ marginTop:6, color:"#94A3B8", fontSize:12 }}>{MONTH} · {transactions.length} transacciones</p>
+      </div>
+      {/* ring */}
+      <div style={{ display:"flex", alignItems:"center", gap:14, background:"#fff",
+        border:"1px solid #E2E8F0", borderRadius:14, padding:"12px 22px",
+        boxShadow:"0 1px 4px rgba(0,0,0,0.04)" }}>
+        <svg width="52" height="52" viewBox="0 0 52 52">
+          <circle cx="26" cy="26" r="22" fill="none" stroke="#F1F5F9" strokeWidth="5" />
+          <circle cx="26" cy="26" r="22" fill="none" stroke={mainColor} strokeWidth="5"
+            strokeDasharray={`${totalPct * 1.382} 138.2`}
+            strokeLinecap="round" transform="rotate(-90 26 26)"
+            style={{ transition:"stroke-dasharray 0.8s ease" }} />
+          <text x="26" y="30" textAnchor="middle" fontSize="11" fontWeight="700"
+            fill="#0F172A" fontFamily="monospace">{totalPct}%</text>
+        </svg>
+        <div>
+          <div style={{ fontSize:14, fontWeight:700, color:"#0F172A" }}>{fmt(totalSpent)} gastado</div>
+          <div style={{ fontSize:11, color:"#94A3B8", marginTop:2 }}>de {fmt(TOTAL_BUDGET)} presupuestado</div>
+        </div>
+      </div>
+    </div>
+  
+    {/* ── KPIs ──────────────────────────────────────────────────── */}
+    <div style={{ display:"grid", gridTemplateColumns:"repeat(3,1fr)", gap:16, marginBottom:28 }}>
+      <KPICard label="Presupuesto total" value={fmt(TOTAL_BUDGET)} accent="#2563EB" />
+      <KPICard label="Gastado" value={fmt(totalSpent)} sub={`${totalPct}% consumido`} accent={mainColor} />
+      <KPICard label="Disponible" value={fmt(Math.max(totalLeft,0))}
+        sub={totalLeft < 0 ? `⚠ ${fmt(Math.abs(totalLeft))} excedido` : "quedan por gastar"}
+        accent={totalLeft < 0 ? "#EF4444" : "#10B981"} />
+    </div>
+  
+    {/* ── MAIN GRID ─────────────────────────────────────────────── */}
+    <div style={{ display:"grid", gridTemplateColumns:"1fr 340px", gap:24, alignItems:"start" }}>
+  
+      {/* BARS PANEL */}
+      <div style={{ background:"#fff", borderRadius:20, padding:"26px 30px",
+        border:"1px solid #E2E8F0", boxShadow:"0 1px 4px rgba(0,0,0,0.04)" }}>
+        <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:18 }}>
+          <h2 style={{ fontFamily:"'Playfair Display',serif", fontSize:20, color:"#0F172A" }}>
+            Desglose por Categoría
+          </h2>
+          <div style={{ display:"flex", gap:12, fontSize:10, color:"#94A3B8" }}>
+            {[["#10B981","Gastado"],["#D1FAE5","Disponible"],["#EF4444","Excedido"]].map(([c,l])=>(
+              <span key={l} style={{ display:"flex", alignItems:"center", gap:4 }}>
+                <span style={{ width:8, height:8, background:c, borderRadius:2, display:"inline-block" }} />{l}
+              </span>
+            ))}
+          </div>
+        </div>
+  
+        {data.map((item, i) => <BudgetBar key={item.id} item={item} delay={i * 30} />)}
+  
+        {/* TOTAL row */}
+        <div style={{ marginTop:16, paddingTop:14, borderTop:"2px solid #0F172A" }}>
+          <div style={{ display:"flex", justifyContent:"space-between", marginBottom:7 }}>
+            <span style={{ fontSize:13, fontWeight:700, color:"#0F172A", fontFamily:"'DM Mono',monospace" }}>TOTAL</span>
+            <span style={{ fontSize:13, fontWeight:700, color:"#0F172A", fontFamily:"'DM Mono',monospace" }}>
+              {fmt(totalSpent)} / {fmt(TOTAL_BUDGET)}
+            </span>
+          </div>
+          <div style={{ height:20, borderRadius:6, background:"#F1F5F9", overflow:"hidden", display:"flex" }}>
+            <div style={{ width:`${totalPct}%`, background:mainColor,
+              borderRadius: totalPct >= 99 ? 6 : "6px 0 0 6px",
+              transition:"width 0.8s ease",
+              display:"flex", alignItems:"center" }}>
+              <span style={{ fontSize:11, fontWeight:700, color:"#fff",
+                paddingLeft:10, fontFamily:"'DM Mono',monospace" }}>{totalPct}%</span>
+            </div>
+          </div>
+        </div>
+      </div>
+  
+      {/* CHAT PANEL */}
+      <div style={{ background:"#fff", borderRadius:20, border:"1px solid #E2E8F0",
+        boxShadow:"0 1px 4px rgba(0,0,0,0.04)", overflow:"hidden",
+        display:"flex", flexDirection:"column" }}>
+        <div style={{ padding:"20px 20px 14px", borderBottom:"1px solid #F1F5F9" }}>
+          <h2 style={{ fontFamily:"'Playfair Display',serif", fontSize:18, color:"#0F172A" }}>Asistente</h2>
+          <p style={{ fontSize:10, color:"#94A3B8", marginTop:2 }}>Registra gastos · Actualiza presupuestos</p>
+        </div>
+  
+        <div ref={chatRef} style={{ height:300, overflowY:"auto", padding:"14px 16px",
+          display:"flex", flexDirection:"column", gap:10 }}>
+          {messages.map((m,i) => (
+            <div key={i} style={{ alignSelf: m.role==="user" ? "flex-end" : "flex-start", maxWidth:"88%" }}>
+              <div style={{
+                background: m.role==="user" ? "#0F172A" : "#F8FAFC",
+                color: m.role==="user" ? "#fff" : "#1E293B",
+                border: m.role==="user" ? "none" : "1px solid #E2E8F0",
+                borderRadius: m.role==="user" ? "16px 16px 4px 16px" : "16px 16px 16px 4px",
+                padding:"9px 13px", fontSize:12, lineHeight:1.6, whiteSpace:"pre-line"
+              }}>{m.text}</div>
+            </div>
+          ))}
+          {loading && (
+            <div style={{ alignSelf:"flex-start" }}>
+              <div style={{ background:"#F8FAFC", border:"1px solid #E2E8F0",
+                borderRadius:"16px 16px 16px 4px", padding:"9px 13px" }}>
+                <span style={{ display:"flex", gap:4 }}>
+                  {[0,1,2].map(d=>(
+                    <span key={d} style={{ width:6, height:6, borderRadius:"50%",
+                      background:"#94A3B8", display:"inline-block",
+                      animation:`pulse 1.2s ease ${d*0.2}s infinite` }} />
+                  ))}
+                </span>
+              </div>
+            </div>
+          )}
+        </div>
+  
+        <div style={{ padding:"10px 14px", borderTop:"1px solid #F1F5F9", display:"flex", gap:8 }}>
+          <input value={input} onChange={e=>setInput(e.target.value)}
+            onKeyDown={e=>e.key==="Enter" && send()}
+            placeholder="ej: añade 30€ en ropa en Zara…"
+            style={{ flex:1, background:"#F8FAFC", border:"1px solid #E2E8F0",
+              borderRadius:10, padding:"9px 12px", fontSize:12,
+              color:"#0F172A", fontFamily:"'DM Mono',monospace" }} />
+          <button onClick={send} disabled={loading||!input.trim()}
+            style={{ background: loading||!input.trim() ? "#E2E8F0" : "#0F172A",
+              color: loading||!input.trim() ? "#94A3B8" : "#fff",
+              border:"none", borderRadius:10, padding:"9px 16px",
+              cursor: loading||!input.trim() ? "default" : "pointer",
+              fontSize:16, transition:"all 0.15s" }}>↑</button>
+        </div>
+        <div style={{ padding:"0 14px 14px", display:"flex", flexWrap:"wrap", gap:5 }}>
+          {["añade 30€ en ropa en Zara", "súmale 50€ al ocio", "añade 60€ en super Mercadona", "¿queda en ocio?"].map(q=>(
+            <button key={q} onClick={()=>setInput(q)}
+              style={{ background:"#F8FAFC", border:"1px solid #E2E8F0", borderRadius:20,
+                padding:"4px 9px", fontSize:10, color:"#475569", cursor:"pointer",
+                fontFamily:"'DM Mono',monospace", transition:"all 0.12s" }}
+              onMouseEnter={e=>e.currentTarget.style.borderColor="#0F172A"}
+              onMouseLeave={e=>e.currentTarget.style.borderColor="#E2E8F0"}>{q}</button>
+          ))}
+        </div>
+      </div>
+    </div>
+  
+    {/* ── TRANSACTIONS ──────────────────────────────────────────── */}
+    <div style={{ marginTop:28, background:"#fff", borderRadius:20,
+      border:"1px solid #E2E8F0", boxShadow:"0 1px 4px rgba(0,0,0,0.04)", overflow:"hidden" }}>
+  
+      {/* header */}
+      <div style={{ padding:"22px 24px 16px", borderBottom:"1px solid #F1F5F9",
+        display:"flex", justifyContent:"space-between", alignItems:"flex-start",
+        flexWrap:"wrap", gap:14 }}>
+        <div>
+          <h2 style={{ fontFamily:"'Playfair Display',serif", fontSize:22, color:"#0F172A" }}>
+            Historial de Transacciones
+          </h2>
+          <p style={{ fontSize:11, color:"#94A3B8", marginTop:3 }}>
+            {transactions.length} movimientos · {fmt(transactions.reduce((s,t)=>s+t.amount,0))} total registrado
+          </p>
+        </div>
+        {/* filter chips */}
+        <div style={{ display:"flex", flexWrap:"wrap", gap:6, alignItems:"center" }}>
+          {[{id:"all", label:"Todas", icon:"📋"}, ...activeCats.map(d=>({id:d.id,label:d.label.split(" ")[0],icon:d.icon}))].map(f=>{
+            const active = filter === f.id;
+            return (
+              <button key={f.id} onClick={()=>setFilter(f.id)}
+                style={{ display:"flex", alignItems:"center", gap:5,
+                  background: active ? "#0F172A" : "#F8FAFC",
+                  color: active ? "#fff" : "#475569",
+                  border:`1px solid ${active ? "#0F172A" : "#E2E8F0"}`,
+                  borderRadius:20, padding:"5px 12px", fontSize:11,
+                  cursor:"pointer", fontFamily:"'DM Mono',monospace",
+                  transition:"all 0.15s" }}>
+                <span>{f.icon}</span><span>{f.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+  
+      {/* list */}
+      {filtered.length === 0 ? (
+        <div style={{ padding:"40px", textAlign:"center", color:"#94A3B8",
+          fontSize:13, fontFamily:"'DM Mono',monospace" }}>
+          Sin transacciones en esta categoría.
+        </div>
+      ) : (
+        <div style={{ maxHeight:440, overflowY:"auto" }}>
+          {filtered.map(tx => <TxRow key={tx.id} tx={tx} catMap={catMap} onDelete={deleteTx} />)}
+        </div>
+      )}
+  
+      {/* summary pills */}
+      <div style={{ padding:"14px 20px", borderTop:"1px solid #F1F5F9",
+        display:"flex", flexWrap:"wrap", gap:7 }}>
+        {data.filter(d=>d.actual>0).sort((a,b)=>b.actual-a.actual).map(d=>{
+          const c = getColors(d.actual, d.budget);
+          return (
+            <div key={d.id}
+              onClick={()=>setFilter(filter===d.id?"all":d.id)}
+              style={{ display:"flex", alignItems:"center", gap:5,
+                background: filter===d.id ? c.bar : c.badge,
+                color: filter===d.id ? "#fff" : c.text,
+                border:`1px solid ${c.bar}33`,
+                borderRadius:20, padding:"4px 11px",
+                cursor:"pointer", transition:"all 0.15s",
+                fontSize:11, fontWeight:600, fontFamily:"'DM Mono',monospace" }}>
+              <span style={{ fontSize:13 }}>{d.icon}</span>
+              <span>{fmt(d.actual)}</span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  
+    <p style={{ marginTop:24, textAlign:"center", fontSize:10, color:"#CBD5E1" }}>
+      {MONTH} · Los datos se mantienen durante la sesión activa
+    </p>
+  </div>
+  ```
+  
+    </div>
+  );
+
+}
